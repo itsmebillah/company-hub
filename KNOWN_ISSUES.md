@@ -1,6 +1,6 @@
 # Known Issues
 
-Last reconciled: 2026-08-20
+Last reconciled: 2026-12-17
 
 ## Platform operations
 
@@ -22,15 +22,62 @@ Pull requests run install, lint, typecheck, build, and database-independent Chro
 
 ### Dependency advisories require compatibility-tested maintenance
 
-The 2026-08-13 installation audit reported 36 findings: 1 low, 11 moderate, 23 high, and 1 critical across production and development dependencies.
+Re-checked 2026-12-17 against the committed `package-lock.json` (lockfile
+version 3, app version 0.4.0) using the npm registry bulk advisory endpoint
+for every locked package name/version. This is an advisory-record count, not
+the `npm audit` vulnerability count, which deduplicates by dependency path;
+reproduce locally with `npm audit` and `npm audit --omit=dev` before acting.
+Audit totals are time-sensitive.
 
-The production-only audit reported five high-severity affected packages/paths:
+- All dependencies: 21 affected packages, 115 unique advisories
+  (5 critical, 61 high, 42 moderate, 7 low).
+- Production dependencies only: 7 affected packages, 21 unique advisories
+  (3 critical, 10 high, 8 moderate). This is worse than the 2026-08-13
+  production-only result (five high-severity packages/paths) mainly because
+  new Next.js advisories have been published against the locked version.
 
-- `nanoid` reports a non-breaking fix through `npm audit fix`, but the exact lockfile change and application compatibility require a separate reviewed maintenance change.
-- Next.js-bundled `postcss` and `sharp` remain affected; npm proposes a breaking Next.js 16 upgrade.
-- `xlsx` has prototype-pollution and ReDoS advisories with no available upstream fix. The Employee Import route lazy-loads it after file selection, reducing initial exposure but not eliminating untrusted-workbook parsing risk.
+Production findings, worst first:
 
-Do not run `npm audit fix --force`. Reassess `xlsx` replacement, bound workbook size/rows, and test a supported Next.js upgrade separately. Audit totals are time-sensitive.
+- `next` 15.5.22: 3 critical (unauthenticated RCE on Windows-hosted servers,
+  and in the Image Optimization API with AVIF and with SVG), 1 high
+  (App Router / Server Actions DoS), 5 moderate (SSG/ISR cache poisoning,
+  SVG rejection bypass, HttpOnly cookie exposure on Edge routes, and
+  cross-client response injection in self-hosted setups). The advisories
+  cover up to 15.5.28, so the first remediation step is a patch-line upgrade
+  within 15.5.x (15.5.31 was the latest 15.5.x on the registry at check
+  time), not a forced major upgrade. Verify image optimization and Server
+  Actions after upgrading.
+- `xlsx` 0.18.5: 2 high (prototype pollution, ReDoS), still no fixed release
+  on npm (0.18.5 remains the latest published version). The Employee Import
+  route lazy-loads it after file selection, reducing initial exposure but
+  not eliminating untrusted-workbook parsing risk. Reassess replacement and
+  bound workbook size/rows.
+- `sharp` 0.34.5 (Next.js optional dependency): 3 high, inherited from
+  libvips/libheif/librsvg; fixed in 0.35.5+. Current Next.js 15.5.x accepts
+  `sharp` `^0.34.3 || ^0.35.5`, so this can move without a Next.js major.
+- `postcss` 8.4.31 (bundled by Next.js): 2 high and 2 moderate around
+  attacker-controlled `sourceMappingURL`. Next.js 15.5.31 still pins
+  `postcss` 8.4.31, so this one cannot be cleared by the patch upgrade
+  alone; track it until Next.js updates its pin or an override is
+  compatibility-tested.
+- `nanoid` 3.3.16: 1 high (custom generators can loop indefinitely at size
+  zero); fixed in 3.3.18, a non-breaking lockfile update.
+- `source-map-js` 1.2.1: 1 high (event-loop DoS via indexed source-map
+  offsets); fixed in 1.2.2.
+- `semver` 7.8.5: 1 moderate (ReDoS in range parsing); fixed in 7.8.6.
+
+The remaining affected packages are development-only (`tar`, `undici`,
+`cross-spawn`, `brace-expansion`, `minimatch`, `js-yaml`, `path-to-regexp`,
+`@fastify/busboy`, `smol-toml`, `ws`, `zod`, `ajv`, `glob`,
+`@tootallnate/once`), mostly through the Supabase/Vercel/Playwright tooling
+chains. They still matter for developer machines and CI, so update them in
+the same reviewed maintenance change, but they do not ship to production.
+
+Do not run `npm audit fix --force`. Suggested order: (1) Next.js 15.5.x
+patch upgrade plus `sharp`, `nanoid`, `source-map-js`, and `semver`
+lockfile updates, with lint/typecheck/build and the public smoke suite;
+(2) dev-dependency updates; (3) a separate decision on `xlsx` replacement
+and the Next.js-bundled `postcss` pin.
 
 ## Medium
 
@@ -52,7 +99,7 @@ One `POST /login` returned 500 immediately after the 2026-07-26 deployment, with
 
 ### Security Advisor retains reviewed warnings
 
-Authenticated `SECURITY DEFINER` helpers remain executable because middleware, Storage/RLS, notification visibility, and caller-derived telemetry require them. Their predicates derive identity from `auth.uid()` and expose no service-role inputs, but each requires continued review. Supabase leaked-password protection is disabled.
+Authenticated `SECURITY DEFINER` helpers remain executable because middleware, Storage/RLS, notification visibility, and caller-derived telemetry require them. Their predicates derive identity from `auth.uid()` and expose no service-role inputs, but each requires continued review. Supabase leaked-password protection is disabled. It cannot be enabled from this repository: there is no `supabase/config.toml` key for it, and the hosted setting (`password_hibp_enabled`) is dashboard/Management-API only and requires the Pro plan or above. Owner action: Supabase Dashboard -> Authentication -> Sign In / Providers -> Email -> enable "Prevent use of leaked passwords", save, then rerun the Security Advisor and confirm the warning clears. Until then this stays an open item, not a silent pass.
 
 ### Repository-wide formatting baseline is incomplete
 
