@@ -109,6 +109,27 @@ npm run build
 
 Previous disposable-user checks verified Auth login, RLS isolation, employee notification visibility, realtime delivery, storage policy upload/download, service-role attendance storage, and cleanup. The latest advisor run has no anonymous-definer warning. It reports eight authenticated `SECURITY DEFINER` helpers that intentionally derive scope from `auth.uid()` for middleware/RLS/telemetry, plus disabled leaked-password protection. These remain explicit review items rather than silent passes.
 
+## Dependency audit and leaked-password protection (2026-12-17)
+
+The committed lockfile was re-checked against the npm registry advisory
+database on 2026-12-17. Production dependencies carry 21 unique advisories
+across 7 packages (3 critical, 10 high, 8 moderate), dominated by
+`next` 15.5.22; see `KNOWN_ISSUES.md` for the per-package breakdown and
+remediation order. Reproduce with `npm audit` and `npm audit --omit=dev`;
+never run `npm audit fix --force`.
+
+Leaked-password protection is a hosted Supabase Auth setting, not a
+repository setting: `supabase/config.toml` has no key for it, and the
+Management API field is `password_hibp_enabled`. It requires the Pro plan
+or above. To enable it, the project owner opens Supabase Dashboard ->
+Authentication -> Sign In / Providers -> Email, turns on "Prevent use of
+leaked passwords", saves, and reruns Advisors -> Security Advisor to
+confirm the "Leaked Password Protection Disabled" warning is gone. When
+enabled, Supabase Auth rejects new passwords found in HaveIBeenPwned breach
+data at sign-up and password change; existing passwords are not rechecked,
+so this complements, and does not replace, minimum-length and character
+requirements.
+
 ## Incident response minimum
 
 1. Contain: disable affected endpoint/deployment and revoke leaked keys.
